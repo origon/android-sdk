@@ -28,10 +28,13 @@ import kotlinx.serialization.json.JsonObject
  * All fallible methods throw [SessionException] with a structured
  * `kind` / `statusCode` / `code` / `message`.
  */
-class OrigonClient(
+class OrigonClient private constructor(
     context: android.content.Context,
     config: ClientConfig,
+    private val offerMode: Boolean,
 ) : AutoCloseable {
+
+    constructor(context: android.content.Context, config: ClientConfig) : this(context, config, offerMode = false)
 
     internal val appContext: android.content.Context = context.applicationContext
 
@@ -41,11 +44,17 @@ class OrigonClient(
     private val installationId: String = InstallationIdentity.loadOrCreate(appContext)
 
     private val cacheRoot = config.chatCachePolicy
-        .takeIf { it == ChatCachePolicy.ENABLED }
+        .takeIf { it == ChatCachePolicy.ENABLED && !offerMode }
         ?.let { ChatCacheStorage.ensureRoot(appContext) }
     private val modelsDir = java.io.File(appContext.noBackupFilesDir, "ai.origon.sdk/models")
         .takeIf { SessionBridge.noiseSuppressionSupported() }
-    private val rawHandle: Long = SessionBridge.initialize(
+    private val rawHandle: Long = if (offerMode) {
+        SessionBridge.initializeForOffers(
+            endpoint = config.endpoint,
+            modelsDir = modelsDir?.absolutePath,
+            noiseSuppression = config.noiseSuppression,
+        )
+    } else SessionBridge.initialize(
         endpoint = config.endpoint,
         bundleId = appContext.packageName,
         token = config.token,
@@ -76,7 +85,7 @@ class OrigonClient(
                 message = "session bridge returned null handle",
             )
         }
-        configAuthorityJob = configAuthorityScope.launch {
+        if (!offerMode) configAuthorityJob = configAuthorityScope.launch {
             val authoritative = runCatching {
                 serverConfigUpdates().first { update ->
                     update is ServerConfigLoadUpdate.Snapshot && update.value.authoritative
@@ -951,6 +960,20 @@ class OrigonClient(
         fun unregisterForPushNotifications() {
             PushRegistrar.unregister()
         }
+
+        /**
+         * An offer-mode client for one offered session (an agent voice chat): no `/config`, no chat cache, no
+         * push registration. Join the offer with its own url and token, then [close] it.
+         */
+        fun forOffers(
+            context: android.content.Context,
+            endpoint: String,
+            noiseSuppression: Boolean = false,
+        ): OrigonClient = OrigonClient(
+            context,
+            ClientConfig(endpoint = endpoint, noiseSuppression = noiseSuppression),
+            offerMode = true,
+        )
 
         private val JSON = Json { ignoreUnknownKeys = true }
     }

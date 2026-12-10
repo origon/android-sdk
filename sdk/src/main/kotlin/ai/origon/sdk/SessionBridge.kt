@@ -75,6 +75,17 @@ internal object SessionBridge {
     ): Long
 
     /**
+     * An offer-mode client: it joins only sessions offered out of band (an agent voice chat), each on its
+     * offer's own token. It loads no `/config`, opens no chat cache and sends no user id. Returns a
+     * non-zero handle or throws [SessionException]; release it with [destroy].
+     */
+    @JvmStatic external fun initializeForOffers(
+        endpoint: String,
+        modelsDir: String?,
+        noiseSuppression: Boolean,
+    ): Long
+
+    /**
      * Turn denoiser noise suppression on or off for the whole process. Builds a
      * capture chain, so call it off the main thread.
      */
